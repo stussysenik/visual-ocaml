@@ -1,0 +1,7 @@
+(test
+ (name visual_ocaml_test)
+ (libraries visual_ocaml alcotest))
+
+(test
+ (name prototype_ladder_test)
+ (libraries visual_ocaml alcotest))

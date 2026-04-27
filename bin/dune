@@ -1,0 +1,7 @@
+(executable
+ (name smoke_test)
+ (libraries visual_ocaml))
+
+(executable
+ (name interactive_smoke)
+ (libraries visual_ocaml))

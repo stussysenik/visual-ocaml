@@ -1,0 +1,3 @@
+(library
+ (name visual_ocaml)
+ (public_name visual_ocaml))
