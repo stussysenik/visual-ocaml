@@ -8,6 +8,19 @@ dashboards" and not "nanosecond browsers." The promise is that state, time,
 layout, and rendering are explicit enough that correctness, latency, and
 operator experience can be reasoned about together.
 
+## Operator Value Thesis
+
+The UI is the final abstraction layer between quantitative systems and operator
+decisions. If that layer is vague, slow, or hard to inspect, traders lose time,
+make worse decisions, and trust the system less. If that layer is explicit,
+dense, and replayable, they can act faster, understand state changes earlier,
+and make better use of capital.
+
+The claim is not that UI alone creates alpha. The claim is that better operator
+surfaces improve decision quality, reduce workflow friction, and reduce
+avoidable execution and interpretation errors. For quantitative desks, that is
+economically meaningful.
+
 ## Product We Are Actually Building
 
 The first real product is a quantitative workstation runtime:
@@ -28,6 +41,20 @@ That runtime should power two families of tools:
 
 The workstation comes first because it forces honesty about density,
 interactivity, and performance.
+
+## Bridge Requirement
+
+This platform only justifies itself if the tools are bridged together. A useful
+internal runtime must let the same application contract drive:
+
+- live operator workstations
+- replay and deterministic debugging
+- diagnostics and profiling surfaces
+- internal explainers and science tools
+
+The important output is not a ladder demo. The important output is one shared
+tool contract that can run live, be replayed later, and be inspected without
+rewriting the app for each context.
 
 ## Architectural Layers
 

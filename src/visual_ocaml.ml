@@ -956,6 +956,7 @@ module Prototype_ladder = struct
     render_mode : render_mode;
     status : string;
     last_event_at : int64;
+    recent_actions : string list;
   }
 
   type action =
@@ -977,6 +978,31 @@ module Prototype_ladder = struct
     summary : string;
   }
 
+  type surface_snapshot = {
+    id : string;
+    title : string;
+    lines : string list;
+  }
+
+  type session_context =
+    | Live
+    | Replay of {
+        step : int;
+        at : int64;
+        action : string;
+      }
+    | Diagnostics
+
+  type session = {
+    context : session_context;
+    frame : frame;
+    screen : string list;
+    diagnostics : Diagnostics.t;
+    operator_diagnostics : Diagnostics.t;
+    summary : string;
+    surfaces : surface_snapshot list;
+  }
+
   type outcome =
     | Continue of (model, action) Store.t * report
     | Stop
@@ -989,9 +1015,11 @@ module Prototype_ladder = struct
       render_mode = Reference_cpu;
       status = "boot";
       last_event_at = 0L;
+      recent_actions = [ "t=0 boot" ];
     }
 
   let clamp ~min ~max value = Stdlib.max min (Stdlib.min max value)
+  let recent_action_limit = 4
 
   let string_of_render_mode = function
     | Reference_cpu -> "reference-cpu"
@@ -1003,6 +1031,23 @@ module Prototype_ladder = struct
     | Move_selection delta -> Printf.sprintf "move-selection(%d)" delta
     | Zoom_by delta -> Printf.sprintf "zoom-by(%d)" delta
     | Cycle_render_mode -> "cycle-render-mode"
+
+  let history_label_of_action = function
+    | Nudge_mid delta -> Printf.sprintf "mid%+d" delta
+    | Move_selection delta -> Printf.sprintf "sel%+d" delta
+    | Zoom_by delta -> Printf.sprintf "zoom%+d" delta
+    | Cycle_render_mode -> "mode"
+
+  let rec take count values =
+    if count <= 0 then []
+    else
+      match values with
+      | [] -> []
+      | head :: tail -> head :: take (count - 1) tail
+
+  let remember_action at action model =
+    let entry = Printf.sprintf "t=%Ld %s" at (history_label_of_action action) in
+    { model with recent_actions = take recent_action_limit (entry :: model.recent_actions) }
 
   let next_render_mode = function
     | Reference_cpu -> Throughput_cpu
@@ -1096,33 +1141,97 @@ module Prototype_ladder = struct
           (List.map (row model) offsets);
       ]
 
+  let market_summary_lines model =
+    let selected_price = price_at model model.selected_offset in
+    let selected_bid = quantity 3 model.selected_offset model.zoom in
+    let selected_ask = quantity 5 model.selected_offset model.zoom in
+    [
+      Printf.sprintf "mode %s" (string_of_render_mode model.render_mode);
+      Printf.sprintf "mid %d selected %d" model.mid_price selected_price;
+      Printf.sprintf "zoom %d status %s" model.zoom model.status;
+      Printf.sprintf "bid %d ask %d" selected_bid selected_ask;
+    ]
+
+  let market_summary model =
+    let lines = market_summary_lines model in
+    panel
+      ~surface:Surface.Panel_alt
+      ~layout:(Layout.column ~gap:0. ~padding:(Insets.uniform 8.) ())
+      (label ~tone:Surface.Ink ~style:Typography.title "Market Summary"
+      :: List.map (label ~tone:Surface.Ink ~style:Typography.mono) lines)
+
   let summary model ({ Diagnostics.intent_count; _ } : Diagnostics.t) =
     Printf.sprintf "summary: mode=%s mid=%d selected=%d zoom=%d intents=%d"
       (string_of_render_mode model.render_mode)
       model.mid_price model.selected_offset model.zoom intent_count
 
-  let inspector diagnostics =
+  let inspector_lines (diagnostics : Diagnostics.t) =
+    [
+      Printf.sprintf "l=%d r=%d b=%d n=%d"
+        diagnostics.Diagnostics.layout_box_count
+        diagnostics.render_command_count diagnostics.batch_count
+        diagnostics.rendered_line_count;
+      Printf.sprintf "signature=%s"
+        (String.sub diagnostics.Diagnostics.signature 0
+           (min 28 (String.length diagnostics.signature)));
+      Printf.sprintf "intents=%d fills=%d text=%d sdf=%d"
+        diagnostics.intent_count diagnostics.fill_count
+        diagnostics.text_count diagnostics.sdf_count;
+    ]
+
+  let inspector (diagnostics : Diagnostics.t) =
+    let lines = inspector_lines diagnostics in
     panel
       ~surface:Surface.Panel_alt
-      ~layout:(Layout.column ~gap:1. ~padding:(Insets.uniform 8.) ())
-      [
-        label ~tone:Surface.Ink ~style:Typography.title "Inspector";
-        label ~tone:Surface.Muted ~style:Typography.caption
-          (Printf.sprintf "signature=%s"
-             (String.sub diagnostics.Diagnostics.signature 0
-                (min 28 (String.length diagnostics.signature))));
-        label ~tone:Surface.Ink ~style:Typography.caption
-          (Printf.sprintf "intents=%d layout=%d render=%d"
-             diagnostics.intent_count diagnostics.layout_box_count
-             diagnostics.render_command_count);
-        label ~tone:Surface.Ink ~style:Typography.caption
-          (Printf.sprintf "batches=%d lines=%d"
-             diagnostics.batch_count diagnostics.rendered_line_count);
-      ]
+      ~layout:(Layout.column ~gap:0. ~padding:(Insets.uniform 8.) ())
+      (label ~tone:Surface.Ink ~style:Typography.title "Inspector"
+      :: List.mapi
+           (fun index line ->
+             label
+               ~tone:(if index = 0 then Surface.Ink else Surface.Muted)
+               ~style:Typography.caption line)
+           lines)
 
-  let workstation_frame store =
-    let ladder_frame = Store.frame ~width:640 ~height:640 store in
-    let ladder_diagnostics = Diagnostics.of_frame ladder_frame in
+  let recent_action_lines model =
+    match model.recent_actions with
+    | [] -> [ "no actions yet" ]
+    | actions -> actions
+
+  let recent_actions_panel model =
+    let entries = recent_action_lines model in
+    panel
+      ~surface:Surface.Panel
+      ~layout:(Layout.column ~gap:0. ~padding:(Insets.uniform 8.) ())
+      (label ~tone:Surface.Ink ~style:Typography.title "Recent Actions"
+      :: List.map
+           (fun entry -> label ~tone:Surface.Ink ~style:Typography.caption entry)
+           entries)
+
+  let surface_snapshots model operator_diagnostics =
+    [
+      {
+        id = "ladder";
+        title = "Prototype Ladder";
+        lines = ascii_lines model;
+      };
+      {
+        id = "market-summary";
+        title = "Market Summary";
+        lines = market_summary_lines model;
+      };
+      {
+        id = "inspector";
+        title = "Inspector";
+        lines = inspector_lines operator_diagnostics;
+      };
+      {
+        id = "recent-actions";
+        title = "Recent Actions";
+        lines = recent_action_lines model;
+      };
+    ]
+
+  let workstation_frame_with_operator_diagnostics store operator_diagnostics =
     frame ~width:1280 ~height:640
       (panel
          ~id:"prototype-workstation"
@@ -1132,15 +1241,43 @@ module Prototype_ladder = struct
              ~surface:Surface.Panel
              ~layout:(Layout.column ~padding:(Insets.uniform 4.) ())
              [ ladder_view (Store.model store) ];
-           inspector ladder_diagnostics ])
+           panel
+             ~surface:Surface.Panel
+             ~layout:(Layout.column ~gap:8. ~padding:(Insets.uniform 4.) ())
+             [
+               market_summary (Store.model store);
+               inspector operator_diagnostics;
+               recent_actions_panel (Store.model store);
+             ] ])
 
-  let report store =
-    let frame = workstation_frame store in
+  let workstation_frame store =
+    let operator_frame = Store.frame ~width:640 ~height:640 store in
+    let operator_diagnostics = Diagnostics.of_frame operator_frame in
+    workstation_frame_with_operator_diagnostics store operator_diagnostics
+
+  let session ?(context = Live) store =
+    let operator_frame = Store.frame ~width:640 ~height:640 store in
+    let operator_diagnostics = Diagnostics.of_frame operator_frame in
+    let frame =
+      workstation_frame_with_operator_diagnostics store operator_diagnostics
+    in
     let diagnostics = Diagnostics.of_frame frame in
     {
+      context;
+      frame;
       screen = Reference_cpu.render frame;
       diagnostics;
+      operator_diagnostics;
       summary = summary (Store.model store) diagnostics;
+      surfaces = surface_snapshots (Store.model store) operator_diagnostics;
+    }
+
+  let report store =
+    let bridge = session store in
+    {
+      screen = bridge.screen;
+      diagnostics = bridge.diagnostics;
+      summary = bridge.summary;
     }
 
   let parse_int text =
@@ -1177,15 +1314,18 @@ module Prototype_ladder = struct
     let last_event_at = Time_ns.to_int64 at in
     match action with
     | Nudge_mid delta ->
-        Store.no_effects
+        let model =
           {
             model with
             mid_price = model.mid_price + delta;
             status = Printf.sprintf "mid-shift:%d" delta;
             last_event_at;
           }
+          |> remember_action last_event_at action
+        in
+        Store.no_effects model
     | Move_selection delta ->
-        Store.no_effects
+        let model =
           {
             model with
             selected_offset =
@@ -1193,22 +1333,31 @@ module Prototype_ladder = struct
             status = Printf.sprintf "selection:%+d" delta;
             last_event_at;
           }
+          |> remember_action last_event_at action
+        in
+        Store.no_effects model
     | Zoom_by delta ->
-        Store.no_effects
+        let model =
           {
             model with
             zoom = clamp ~min:1 ~max:6 (model.zoom + delta);
             status = Printf.sprintf "zoom:%+d" delta;
             last_event_at;
           }
+          |> remember_action last_event_at action
+        in
+        Store.no_effects model
     | Cycle_render_mode ->
-        Store.no_effects
+        let model =
           {
             model with
             render_mode = next_render_mode model.render_mode;
             status = "mode-cycle";
             last_event_at;
           }
+          |> remember_action last_event_at action
+        in
+        Store.no_effects model
 
   let spec = { Store.update; view }
   let create () = Store.create ~initial:initial_model ~spec
@@ -1228,19 +1377,27 @@ module Prototype_ladder = struct
 
   type snapshot = {
     step : int;
+    at : int64;
     action : string;
     signature : string;
     effect_count : int;
+    session : session;
   }
 
   let replay_script script =
     let initial_store = create () in
+    let initial_session =
+      session ~context:(Replay { step = 0; at = 0L; action = "initial" })
+        initial_store
+    in
     let initial =
       {
         step = 0;
+        at = 0L;
         action = "initial";
-        signature = Store.signature ~width:960 ~height:640 initial_store;
+        signature = initial_session.diagnostics.signature;
         effect_count = 0;
+        session = initial_session;
       }
     in
     let _, snapshots =
@@ -1250,12 +1407,21 @@ module Prototype_ladder = struct
             Store.dispatch store
               (Event.create ~at:(Time_ns.of_int64_exn timestamp) action)
           in
+          let action_name = string_of_action action in
+          let bridge =
+            session
+              ~context:
+                (Replay { step = index + 1; at = timestamp; action = action_name })
+              store
+          in
           let snapshot =
             {
               step = index + 1;
-              action = string_of_action action;
-              signature = Store.signature ~width:960 ~height:640 store;
+              at = timestamp;
+              action = action_name;
+              signature = bridge.diagnostics.signature;
               effect_count = List.length effects;
+              session = bridge;
             }
           in
           (store, snapshot :: snapshots))

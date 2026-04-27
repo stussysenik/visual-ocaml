@@ -4,6 +4,9 @@ Visual OCaml is a pure OCaml foundation for deterministic, dense interfaces.
 It treats the screen as typed data first and rendering as a backend concern
 second, so the same scene description can later target CPU reference renderers,
 WebGPU hosts, or native GPU backends without changing the application model.
+The long-term point is to improve trader-facing operator surfaces by making
+state, replay, and diagnostics part of one shared runtime instead of separate
+tooling silos.
 
 The long-horizon direction lives in [VISION.md](./VISION.md). The current repo
 focus is the smallest useful prototype that proves the architecture.
@@ -16,8 +19,11 @@ focus is the smallest useful prototype that proves the architecture.
 - A pure store/state-machine layer with explicit time and follow-up actions
 - A semantic design system for dense enterprise interfaces
 - Frame signatures and intent diagnostics for deterministic inspection
-- A workstation-style shell around the ladder prototype with replay and
-  render-mode cycling
+- A multi-surface workstation shell around the ladder prototype with replay,
+  render-mode cycling, a summary widget, and recent action history
+- A shared workstation session contract that packages rendered output,
+  diagnostics, and structured surface snapshots for live, replay, and
+  inspection consumers
 
 ## Commands
 
@@ -38,7 +44,10 @@ the reference CPU pipeline and exercises:
 - zoom changes
 - render-mode cycling
 - replay scripts
+- bounded recent-action history
 - frame diagnostics
+- a shared workstation session artifact for live, replay, and inspection tools
+- a table-like market summary widget
 - explicit staged rendering
 
 The terminal host accepts:
@@ -73,7 +82,11 @@ let diagnostics = Diagnostics.of_frame frame
 
 ## Next Steps
 
-1. Add richer widgets such as grids, tables, and overlays on the same pipeline.
-2. Add profiling hooks inspired by `magic-trace` for native hosts.
-3. Add a raster-oriented reference backend beside the terminal renderer.
-4. Grow the shell into a fuller workstation with multiple coordinated surfaces.
+1. Generalize the current summary/history surfaces into reusable grid, table,
+   and overlay widgets.
+2. Extend the shared workstation session contract with profiling hooks and
+   explainer-facing structure instead of adding separate tool paths.
+3. Add profiling hooks inspired by `magic-trace` for native hosts.
+4. Add a raster-oriented reference backend beside the terminal renderer.
+5. Expand the workstation beyond the current ladder, summary, inspector, and
+   recent-actions surfaces.

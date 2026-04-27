@@ -328,6 +328,7 @@ module Prototype_ladder : sig
     render_mode : render_mode;
     status : string;
     last_event_at : int64;
+    recent_actions : string list;
   }
 
   type action =
@@ -349,6 +350,31 @@ module Prototype_ladder : sig
     summary : string;
   }
 
+  type surface_snapshot = {
+    id : string;
+    title : string;
+    lines : string list;
+  }
+
+  type session_context =
+    | Live
+    | Replay of {
+        step : int;
+        at : int64;
+        action : string;
+      }
+    | Diagnostics
+
+  type session = {
+    context : session_context;
+    frame : frame;
+    screen : string list;
+    diagnostics : Diagnostics.t;
+    operator_diagnostics : Diagnostics.t;
+    summary : string;
+    surfaces : surface_snapshot list;
+  }
+
   type outcome =
     | Continue of (model, action) Store.t * report
     | Stop
@@ -363,14 +389,18 @@ module Prototype_ladder : sig
   val ascii_lines : model -> string list
   val command_help : string list
   val parse_command : string -> (command, string) result
+  val workstation_frame : (model, action) Store.t -> frame
+  val session : ?context:session_context -> (model, action) Store.t -> session
   val report : (model, action) Store.t -> report
   val eval : now:Time_ns.t -> (model, action) Store.t -> command -> outcome
 
   type snapshot = {
     step : int;
+    at : int64;
     action : string;
     signature : string;
     effect_count : int;
+    session : session;
   }
 
   val replay_script : (int64 * action) list -> snapshot list
